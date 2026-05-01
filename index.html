@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <title>Neon Defender Pro | Dilshod Vafoev</title>
+    <style>
+        :root { --neon-purple: #bc13fe; --neon-blue: #00d2ff; }
+        body { background-color: #050505; margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; color: white; cursor: crosshair; }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        #gameCanvas {
+            background: radial-gradient(circle at center, #0f0c29 0%, #000000 100%);
+            border: 1px solid rgba(188, 19, 254, 0.2);
+            position: relative;
+        }
+
+        .ship {
+            position: absolute;
+            width: 44px;
+            height: 44px;
+            z-index: 10;
+            transition: left 0.1s linear;
+        }
+        .ship-body {
+            width: 100%;
+            height: 100%;
+            background: var(--neon-blue);
+            clip-path: polygon(50% 0%, 15% 100%, 50% 80%, 85% 100%);
+            box-shadow: 0 0 25px var(--neon-blue);
+        }
+
+        .bullet {
+            position: absolute;
+            width: 3px;
+            height: 20px;
+            background: #ff0055;
+            box-shadow: 0 0 15px #ff0055;
+            border-radius: 4px;
+        }
+
+        .asteroid {
+            position: absolute;
+            width: 35px;
+            height: 35px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid var(--neon-purple);
+            box-shadow: 0 0 15px var(--neon-purple), inset 0 0 10px var(--neon-purple);
+            border-radius: 50%;
+            z-index: 5;
+        }
+
+        #menuScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 85%;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center h-screen">
+
+    <div id="gameCanvas" class="w-[360px] h-[85vh] rounded-[2.5rem] overflow-hidden relative shadow-2xl border border-white/5">
+        
+        <!-- UI Top Panel -->
+        <div class="absolute top-6 left-6 right-6 z-20 flex justify-between items-start">
+            <div class="glass-panel p-3 rounded-2xl border-l-4 border-l-blue-500 min-w-[95px]">
+                <div class="text-[8px] uppercase tracking-widest text-gray-400 font-bold">Kills</div>
+                <div id="scoreVal" class="text-xl font-black italic">0</div>
+                <div class="mt-1 pt-1 border-t border-white/5 text-[8px] text-gray-500 font-bold">
+                    BEST: <span id="recordVal" class="text-purple-400">0</span>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="glass-panel p-3 rounded-2xl border-r-4 border-r-purple-500 hover:bg-white/5 transition-all active:scale-90 flex flex-col items-center justify-center min-w-[65px]">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" class="text-purple-400">
+                    <path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/>
+                    <path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/>
+                </svg>
+                <span class="text-[7px] uppercase font-black mt-1 text-purple-400">Reset</span>
+            </button>
+        </div>
+
+        <!-- Start Menu -->
+        <div id="menuScreen" class="glass-panel p-8 rounded-[2.5rem] text-center border-white/5">
+            <h1 class="text-3xl font-black italic mb-1 uppercase tracking-tighter">Neon<span class="text-purple-500">Defender</span></h1>
+            <p class="text-[9px] text-gray-400 tracking-[0.3em] uppercase mb-8">System: Online</p>
+            <button onclick="startGame()" class="w-full py-4 bg-purple-600 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-[0_0_25px_rgba(188,19,254,0.3)]">
+                Launch
+            </button>
+        </div>
+    </div>
+
+    <!-- Result Modal -->
+    <div id="resultModal" class="fixed inset-0 z-[110] hidden flex items-center justify-center bg-black/80 backdrop-blur-md">
+        <div class="glass-panel p-8 rounded-[3rem] text-center w-72 border-white/10 shadow-2xl">
+            <h2 class="text-3xl font-black mb-1 italic text-red-500 uppercase">Wasted</h2>
+            <p id="finalScoreText" class="text-gray-400 mb-8 text-[10px] uppercase tracking-widest font-bold">Kills: 0</p>
+            <button onclick="startGame()" class="w-full py-4 bg-purple-600 rounded-xl font-black uppercase text-xs tracking-widest">Reboot</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const scoreEl = document.getElementById('scoreVal');
+        const recordEl = document.getElementById('recordVal');
+        const menu = document.getElementById('menuScreen');
+        const resultModal = document.getElementById('resultModal');
+        
+        let score = 0;
+        let highScore = localStorage.getItem('spaceDefenderRecord') || 0;
+        let isPlaying = false;
+        let shipX = 158;
+        let bullets = [];
+        let asteroids = [];
+        let keys = {};
+        let asteroidTimer;
+
+        recordEl.innerText = highScore;
+
+        const ship = document.createElement('div');
+        ship.className = 'ship';
+        ship.innerHTML = '<div class="ship-body"></div>';
+        ship.style.bottom = '120px'; 
+        canvas.appendChild(ship);
+
+        canvas.addEventListener('mousedown', (e) => {
+            if(isPlaying && e.button === 0) fire();
+        });
+
+        document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+        document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+        function fire() {
+            const bullet = document.createElement('div');
+            bullet.className = 'bullet';
+            bullet.style.left = (shipX + 20.5) + 'px';
+            bullet.style.bottom = '165px';
+            canvas.appendChild(bullet);
+            bullets.push(bullet);
+        }
+
+        function createAsteroid() {
+            if(!isPlaying) return;
+            const ast = document.createElement('div');
+            ast.className = 'asteroid';
+            ast.style.left = Math.random() * 300 + 15 + 'px';
+            ast.style.top = '-50px';
+            canvas.appendChild(ast);
+            asteroids.push(ast);
+            asteroidTimer = setTimeout(createAsteroid, Math.max(200, 1000 - (score * 3)));
+        }
+
+        function update() {
+            if(!isPlaying) return;
+
+            const canvasHeight = canvas.offsetHeight;
+            const shipSpeed = 5; // Kema tezligi sekinlashtirildi
+
+            if((keys['a'] || keys['arrowleft']) && shipX > 10) shipX -= shipSpeed;
+            if((keys['d'] || keys['arrowright']) && shipX < 306) shipX += shipSpeed;
+            ship.style.left = shipX + 'px';
+
+            bullets.forEach((b, bIdx) => {
+                let bBottom = parseInt(b.style.bottom);
+                b.style.bottom = (bBottom + 15) + 'px';
+                if(bBottom > canvasHeight + 100) { b.remove(); bullets.splice(bIdx, 1); }
+            });
+
+            asteroids.forEach((a, aIdx) => {
+                let aTop = parseInt(a.style.top);
+                a.style.top = (aTop + 5 + (score/100)) + 'px';
+
+                const sRect = ship.getBoundingClientRect();
+                const aRect = a.getBoundingClientRect();
+
+                // To'qnashuvni tekshirish
+                if(!(sRect.right < aRect.left + 8 || sRect.left > aRect.right - 8 || sRect.bottom < aRect.top + 8 || sRect.top > aRect.bottom - 8)) {
+                    endGame();
+                }
+
+                bullets.forEach((b, bIdx) => {
+                    const bRect = b.getBoundingClientRect();
+                    if(!(bRect.right < aRect.left || bRect.left > aRect.right || bRect.bottom < aRect.top || bRect.top > aRect.bottom)) {
+                        a.remove(); asteroids.splice(aIdx, 1);
+                        b.remove(); bullets.splice(bIdx, 1);
+                        score += 10;
+                        scoreEl.innerText = score;
+                        if(score > highScore) {
+                            highScore = score;
+                            recordEl.innerText = highScore;
+                            localStorage.setItem('spaceDefenderRecord', highScore);
+                        }
+                    }
+                });
+
+                // Sharchalar konteynerning eng pastigacha tushadi
+                if(aTop > canvasHeight) {
+                    a.remove();
+                    asteroids.splice(aIdx, 1);
+                }
+            });
+
+            requestAnimationFrame(update);
+        }
+
+        function startGame() {
+            isPlaying = true;
+            score = 0;
+            shipX = 158;
+            scoreEl.innerText = "0";
+            clearObjects();
+            menu.classList.add('hidden');
+            resultModal.classList.add('hidden');
+            clearTimeout(asteroidTimer);
+            createAsteroid();
+            update();
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearTimeout(asteroidTimer);
+            document.getElementById('finalScoreText').innerText = "Kills: " + score;
+            resultModal.classList.remove('hidden');
+        }
+
+        function clearObjects() {
+            asteroids.forEach(a => a.remove());
+            bullets.forEach(b => b.remove());
+            asteroids = [];
+            bullets = [];
+        }
+
+        ship.style.left = shipX + 'px';
+    </script>
+</body>
+</html>
